@@ -1,0 +1,1628 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Térmico — Telemetria Serial</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-void: #060608;
+      --chassis: #0c0d10;
+      --surface: #111217;
+      --surface-raised: #171920;
+      --surface-well: #090a0d;
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-mid: rgba(255, 255, 255, 0.12);
+      --text-1: #f4f4f6;
+      --text-2: #a1a1aa;
+      --text-3: #63636e;
+
+      --signal: #71717a;
+      --signal-soft: rgba(113, 113, 122, 0.10);
+      --signal-border: rgba(255, 255, 255, 0.09);
+      --ambient: rgba(255, 255, 255, 0.0);
+    }
+
+    body.state-cool {
+      --signal: #10b981;
+      --signal-soft: rgba(16, 185, 129, 0.09);
+      --signal-border: rgba(16, 185, 129, 0.24);
+      --ambient: rgba(16, 185, 129, 0.06);
+    }
+
+    body.state-preheat {
+      --signal: #f59e0b;
+      --signal-soft: rgba(245, 158, 11, 0.11);
+      --signal-border: rgba(245, 158, 11, 0.36);
+      --ambient: rgba(245, 158, 11, 0.09);
+    }
+
+    body.state-hot {
+      --signal: #ef4444;
+      --signal-soft: rgba(239, 68, 68, 0.14);
+      --signal-border: rgba(239, 68, 68, 0.55);
+      --ambient: rgba(239, 68, 68, 0.20);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      background-color: var(--bg-void);
+      color: var(--text-1);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow-x: hidden;
+    }
+
+    .ambient-halo {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background: radial-gradient(720px circle at 50% 45%, var(--ambient), transparent 68%);
+      transition: background 0.12s ease-out;
+    }
+
+        header {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 18px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border-mid);
+      display: grid;
+      place-items: center;
+      color: var(--text-1);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+
+    .brand-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .brand-name {
+      font-size: 0.9rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .brand-caption {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--text-3);
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .module-pill {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--text-2);
+    }
+
+    .module-pill.clickable {
+      cursor: pointer;
+      transition: border-color 0.1s ease, background-color 0.1s ease, color 0.1s ease;
+    }
+
+    .module-pill.clickable:hover {
+      background: var(--surface-raised);
+      border-color: var(--border-mid);
+      color: var(--text-1);
+    }
+
+    .rx-led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #3f3f46;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.1s ease;
+    }
+
+    .module-pill.online {
+      color: var(--text-1);
+      border-color: rgba(16, 185, 129, 0.28);
+    }
+
+    .module-pill.online .rx-led {
+      background: #10b981;
+    }
+
+    .module-pill.online .rx-led.pulse {
+      transform: scale(1.45);
+      background: #6ee7b7;
+      box-shadow: 0 0 10px #10b981;
+    }
+
+    .module-pill.warn {
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    .module-pill.warn .rx-led {
+      background: #f59e0b;
+    }
+
+    .sim-tag {
+      display: none;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.34);
+      color: #fbbf24;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sim-tag.visible { display: inline-flex; }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-2);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background-color 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-raised);
+      color: var(--text-1);
+      border-color: var(--border-mid);
+    }
+
+    .icon-btn.active {
+      color: var(--text-1);
+      background: var(--surface-raised);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+        main {
+      position: relative;
+      z-index: 5;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 24px;
+    }
+
+    .chassis {
+      width: 100%;
+      max-width: 720px;
+      padding: 5px;
+      border-radius: 20px;
+      background: var(--chassis);
+      border: 1px solid var(--border-subtle);
+      box-shadow:
+        0 30px 80px rgba(0, 0, 0, 0.70),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .instrument {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--signal-border);
+      border-radius: 15px;
+      overflow: hidden;
+      position: relative;
+      transition: border-color 0.1s ease-out, box-shadow 0.1s ease-out;
+    }
+
+    body.state-hot .instrument {
+      box-shadow: inset 0 0 48px rgba(239, 68, 68, 0.09);
+    }
+
+    .signal-bar {
+      height: 3px;
+      width: 100%;
+      background: var(--signal);
+      transition: background-color 0.1s ease-out;
+    }
+
+    .inst-header {
+      padding: 13px 22px;
+      background: var(--surface-well);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .inst-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 0.71rem;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--signal);
+      transition: color 0.1s ease-out;
+    }
+
+    .beacon {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--signal);
+      transition: background-color 0.1s ease-out, box-shadow 0.1s ease-out;
+    }
+
+    body.state-hot .beacon {
+      box-shadow: 0 0 12px #ef4444;
+      animation: pulseFast 0.55s ease-in-out infinite alternate;
+    }
+
+    .inst-meta-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sample-counter {
+      color: var(--text-2);
+    }
+
+        .inst-hero {
+      padding: 36px 28px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .hero-badge-box {
+      width: 58px;
+      height: 58px;
+      border-radius: 14px;
+      background: var(--signal-soft);
+      border: 1px solid var(--signal-border);
+      display: grid;
+      place-items: center;
+      color: var(--signal);
+      margin-bottom: 18px;
+      transition: transform 0.1s ease-out, background-color 0.1s ease-out, border-color 0.1s ease-out, color 0.1s ease-out;
+    }
+
+    body.state-hot .hero-badge-box {
+      transform: scale(1.06);
+    }
+
+    .hero-svg {
+      width: 28px;
+      height: 28px;
+    }
+
+    .hero-headline {
+      font-size: clamp(2.35rem, 5.2vw, 3.55rem);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.02;
+      color: var(--text-1);
+      margin-bottom: 8px;
+    }
+
+    body.state-hot .hero-headline {
+      color: #fef2f2;
+      text-shadow: 0 0 32px rgba(239, 68, 68, 0.35);
+    }
+
+    .hero-sub {
+      font-size: 0.9rem;
+      color: var(--text-2);
+      max-width: 460px;
+      line-height: 1.45;
+      margin-bottom: 24px;
+    }
+
+        .meter-wrap {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .meter-labels {
+      display: flex;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.67rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-3);
+    }
+
+    .meter-segments {
+      display: grid;
+      grid-template-columns: repeat(16, 1fr);
+      gap: 4px;
+      height: 8px;
+    }
+
+    .seg {
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.06);
+      transition: background-color 0.08s ease-out, box-shadow 0.08s ease-out;
+    }
+
+    .seg.lit-cool {
+      background: #10b981;
+    }
+
+    .seg.lit-warm {
+      background: #f59e0b;
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
+    }
+
+    .seg.lit-hot {
+      background: #ef4444;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.65);
+    }
+
+        .waveform-strip {
+      position: relative;
+      height: 68px;
+      width: 100%;
+      background: var(--surface-well);
+      border-top: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+
+    .waveform-label {
+      position: absolute;
+      top: 8px;
+      left: 18px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.66rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .waveform-range {
+      position: absolute;
+      top: 8px;
+      right: 18px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.66rem;
+      color: var(--text-3);
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .waveform-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+        .metrics-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-top: 1px solid var(--border-subtle);
+      background: var(--surface);
+    }
+
+    .m-cell {
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border-right: 1px solid var(--border-subtle);
+    }
+
+    .m-cell:last-child { border-right: none; }
+
+    .m-label {
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .m-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.18rem;
+      font-weight: 600;
+      color: var(--text-1);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .m-val.rising { color: #fbbf24; }
+    .m-val.hot { color: #f87171; }
+    .m-val.muted { color: var(--text-2); }
+
+    .mini-action {
+      background: transparent;
+      border: none;
+      color: var(--text-3);
+      cursor: pointer;
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 4px;
+      transition: color 0.1s ease;
+    }
+
+    .mini-action:hover { color: var(--text-1); }
+
+        .driver-panel {
+      margin-top: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 11px;
+      max-width: 720px;
+      width: 100%;
+      padding: 16px 20px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid rgba(245, 158, 11, 0.34);
+    }
+
+    .driver-panel.visible { display: flex; }
+
+    .driver-panel-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: #fde68a;
+    }
+
+    .driver-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.81rem;
+      color: var(--text-2);
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-mid);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.73rem;
+      color: var(--text-1);
+    }
+
+    .cmd-row { display: flex; gap: 8px; width: 100%; }
+
+    .cmd-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg-void);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 11px;
+      color: #e4e4e7;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.74rem;
+      outline: none;
+    }
+
+    .btn-solid {
+      background: var(--text-1);
+      color: var(--bg-void);
+      border: none;
+      padding: 0 14px;
+      height: 35px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.79rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+
+    .btn-solid.copied { background: #10b981; color: #052e16; }
+
+    .btn-outline {
+      background: var(--surface-raised);
+      color: var(--text-2);
+      border: 1px solid var(--border-subtle);
+      padding: 0 12px;
+      height: 33px;
+      border-radius: 8px;
+      font-weight: 500;
+      font-size: 0.78rem;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .btn-outline:hover { color: var(--text-1); border-color: var(--border-mid); }
+
+    .driver-actions { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .driver-feedback { font-size: 0.77rem; color: #fbbf24; }
+
+        footer {
+      position: relative;
+      z-index: 10;
+      padding: 14px 24px 20px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .seg-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-2);
+      height: 31px;
+      padding: 0 12px;
+      border-radius: 7px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: background-color 0.1s ease, color 0.1s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-1);
+      background: var(--surface-raised);
+    }
+
+    .seg-btn.active-cool {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.30);
+      color: #34d399;
+    }
+
+    .seg-btn.active-hot {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.36);
+      color: #f87171;
+    }
+
+        .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 40;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+    }
+
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(400px, 92vw);
+      background: var(--surface);
+      border-left: 1px solid var(--border-subtle);
+      z-index: 50;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      transform: translateX(100%);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      overflow-y: auto;
+    }
+
+    .drawer.open { transform: translateX(0); }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .drawer-title { font-size: 0.94rem; font-weight: 700; }
+
+    .field-group { display: flex; flex-direction: column; gap: 7px; }
+
+    .field-label {
+      font-size: 0.73rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-3);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .field-val {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-1);
+      font-size: 0.79rem;
+    }
+
+    .field-hint {
+      font-size: 0.75rem;
+      color: var(--text-3);
+      line-height: 1.42;
+    }
+
+    select {
+      width: 100%;
+      background: var(--bg-void);
+      border: 1px solid var(--border-mid);
+      color: var(--text-1);
+      padding: 9px 11px;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #f4f4f6;
+      cursor: pointer;
+    }
+
+    .serial-log-box {
+      flex: 1;
+      min-height: 160px;
+      max-height: 260px;
+      background: var(--bg-void);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.73rem;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .log-line { color: var(--text-2); word-break: break-all; line-height: 1.38; }
+    .log-line .t { color: #52525b; margin-right: 7px; }
+    .log-line.system { color: #a1a1aa; }
+    .log-line.sim { color: #fbbf24; }
+    .log-line.error { color: #f87171; }
+
+    @keyframes pulseFast {
+      0% { opacity: 0.45; transform: scale(0.92); }
+      100% { opacity: 1; transform: scale(1.12); }
+    }
+
+    @media (max-width: 680px) {
+      header { padding: 14px 16px; flex-wrap: wrap; }
+      .metrics-bar { grid-template-columns: repeat(2, 1fr); }
+      .m-cell:nth-child(2) { border-right: none; }
+      .m-cell:nth-child(1), .m-cell:nth-child(2) { border-bottom: 1px solid var(--border-subtle); }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-halo"></div>
+
+  <header>
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>
+        </svg>
+      </div>
+      <div class="brand-meta">
+        <span class="brand-name">Monitor Térmico</span>
+        <span class="brand-caption">Serial USB · 1 Hz</span>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div id="simBadge" class="sim-tag">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+        <span>Simulação</span>
+      </div>
+
+      <button id="modeBadge" class="module-pill clickable" title="Ajustar sensibilidade de disparo">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+        <span id="modeBadgeText">ΔT +0.2°C</span>
+      </button>
+
+      <div id="connPill" class="module-pill" title="Pulsa a cada amostra recebida da porta serial">
+        <span id="rxLed" class="rx-led"></span>
+        <span id="connText">Desconectado</span>
+      </div>
+
+      <button id="soundBtn" class="icon-btn" title="Sinal sonoro ao detectar aquecimento">
+        <svg id="soundIconOff" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <line x1="23" y1="9" x2="17" y2="15"/>
+          <line x1="17" y1="9" x2="23" y2="15"/>
+        </svg>
+        <svg id="soundIconOn" style="display:none" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+      </button>
+
+      <button id="settingsBtn" class="icon-btn" title="Parâmetros e Stream Serial">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"/>
+          <line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/>
+          <line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="1" y1="14" x2="7" y2="14"/>
+          <line x1="9" y1="8" x2="15" y2="8"/>
+          <line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="chassis">
+      <section class="instrument">
+        <div class="signal-bar"></div>
+
+        <div class="inst-header">
+          <div class="inst-status">
+            <span class="beacon"></span>
+            <span id="eyebrow">Aguardando Sinal</span>
+          </div>
+          <div class="inst-meta-right">
+            <span id="sampleCounter" class="sample-counter">RX #0</span>
+            <span id="lastUpdateText">--:--:--</span>
+          </div>
+        </div>
+
+        <div class="inst-hero">
+          <div class="hero-badge-box">
+            <svg id="iconWaiting" class="hero-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15 15"/>
+            </svg>
+            <svg id="iconCool" class="hero-svg" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 6 9 17l-5-5"/>
+            </svg>
+            <svg id="iconPreheat" class="hero-svg" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
+              <polyline points="17 6 23 6 23 12"/>
+            </svg>
+            <svg id="iconHot" class="hero-svg" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+            </svg>
+          </div>
+
+          <h1 id="headline" class="hero-headline">AGUARDANDO LEITURA</h1>
+          <p id="subtitle" class="hero-sub">Conecte o controlador via USB para iniciar o acompanhamento térmico.</p>
+
+          <div class="meter-wrap">
+            <div class="meter-labels">
+              <span>Carga Térmica</span>
+              <span id="meterPctLabel">0%</span>
+            </div>
+            <div id="meterSegments" class="meter-segments"></div>
+          </div>
+        </div>
+
+        <div class="waveform-strip">
+          <span class="waveform-label">Curva em Tempo Real</span>
+          <span id="waveformRange" class="waveform-range">--</span>
+          <svg id="waveformSvg" class="waveform-svg" viewBox="0 0 700 68" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="waveGradCool" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>
+                <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+              </linearGradient>
+              <linearGradient id="waveGradHot" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ef4444" stop-opacity="0.28"/>
+                <stop offset="100%" stop-color="#ef4444" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <path id="waveArea" d="" fill="url(#waveGradCool)"/>
+            <path id="waveLine" d="" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
+        <div class="metrics-bar">
+          <div class="m-cell">
+            <span class="m-label">Temperatura</span>
+            <span id="tempValue" class="m-val">--.- °C</span>
+          </div>
+          <div class="m-cell">
+            <span id="deltaHeaderLabel" class="m-label">Variação (ΔT)</span>
+            <span id="deltaValue" class="m-val muted">--.- °C</span>
+          </div>
+          <div class="m-cell">
+            <span class="m-label">Taxa / Ciclo</span>
+            <span id="stepValue" class="m-val muted">0.0 °C/s</span>
+          </div>
+          <div class="m-cell">
+            <span class="m-label">
+              <span id="refHeaderLabel">Base Atual</span>
+              <button id="inlineRecalBtn" class="mini-action" title="Zerar base na temperatura atual">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                  <path d="M3 3v5h5"/>
+                </svg>
+              </button>
+            </span>
+            <span id="refValue" class="m-val muted">--.- °C</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div id="driverBanner" class="driver-panel">
+      <div class="driver-panel-head">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+          <line x1="12" y1="9" x2="12" y2="13"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+        <span id="driverTitleText">Controlador USB detectado — Driver pendente no Windows</span>
+      </div>
+      <div class="driver-steps">
+        <div>1. Copie o comando de instalação do driver assinado:</div>
+        <div class="cmd-row">
+          <input
+            id="driverCmdInput"
+            class="cmd-input"
+            type="text"
+            readonly
+            value='pnputil /add-driver "drivers\cp210x_ms\silabser.inf" /install'
+          />
+          <button id="copyCmdBtn" class="btn-solid">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+              <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+            </svg>
+            <span id="copyBtnText">Copiar</span>
+          </button>
+        </div>
+        <div>
+          2. Pressione <span class="kbd">Win</span> + <span class="kbd">X</span>, abra <strong>Terminal (Admin)</strong>, cole com <span class="kbd">Ctrl</span> + <span class="kbd">V</span> e pressione <span class="kbd">Enter</span>.
+        </div>
+      </div>
+      <div class="driver-actions">
+        <button id="checkNowBtn" class="btn-outline">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+            <path d="M21 3v5h-5"/>
+          </svg>
+          <span id="checkBtnText">Verificar conexão</span>
+        </button>
+        <a href="/api/download-driver-bat" download="INSTALAR_DRIVER_USB.bat" class="btn-outline">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Baixar script .bat</span>
+        </a>
+      </div>
+      <div id="driverFeedback" class="driver-feedback" style="display:none"></div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="seg-bar">
+      <button id="simCoolBtn" class="seg-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 6 9 17l-5-5"/>
+        </svg>
+        <span>Simular Normal</span>
+      </button>
+      <button id="simHotBtn" class="seg-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m18 15-6-6-6 6"/>
+        </svg>
+        <span>Simular Aquecimento</span>
+      </button>
+      <button id="simOffBtn" class="seg-btn" style="display:none">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+        <span>Encerrar Simulação</span>
+      </button>
+    </div>
+  </footer>
+
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="drawer" class="drawer">
+    <div class="drawer-header">
+      <span class="drawer-title">Parâmetros do Sistema</span>
+      <button id="closeDrawerBtn" class="icon-btn" style="width:30px;height:30px">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="modeSelect">Modo de Detecção</label>
+      <select id="modeSelect">
+        <option value="fast">Variação Dinâmica (ΔT) — Ultra Sensível</option>
+        <option value="threshold">Limite Fixo (°C)</option>
+      </select>
+      <span class="field-hint">Em +0.2 °C, dispara assim que a temperatura supera a banda natural de repouso (±0.1 °C) ou sobe por 2 ciclos seguidos.</span>
+    </div>
+
+    <div id="fastConfigGroup" class="field-group">
+      <label class="field-label" for="deltaRange">
+        <span>Sensibilidade (ΔT)</span>
+        <span id="deltaLabel" class="field-val">+0.2 °C</span>
+      </label>
+      <input id="deltaRange" type="range" min="0.2" max="2.5" step="0.1" value="0.2" />
+      <button id="recalBtn" class="btn-outline" style="justify-content:center;margin-top:4px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        <span>Fixar temperatura atual como Base</span>
+      </button>
+    </div>
+
+    <div id="thresholdConfigGroup" class="field-group" style="display:none">
+      <label class="field-label" for="thresholdRange">
+        <span>Limite de Disparo</span>
+        <span id="thresholdLabel" class="field-val">30.0 °C</span>
+      </label>
+      <input id="thresholdRange" type="range" min="15" max="80" step="0.5" value="30" />
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="portSelect">Porta Serial</label>
+      <select id="portSelect">
+        <option value="auto">Detecção Automática</option>
+      </select>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="baudSelect">Taxa de Transmissão</label>
+      <select id="baudSelect">
+        <option value="auto">Automático (115200 / 9600)</option>
+        <option value="115200">115200 baud</option>
+        <option value="9600">9600 baud</option>
+        <option value="57600">57600 baud</option>
+      </select>
+    </div>
+
+    <button id="webSerialBtn" class="btn-outline" style="justify-content:center">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2v6"/>
+        <path d="M8 8h8v5a4 4 0 0 1-8 0V8Z"/>
+        <path d="M12 17v5"/>
+      </svg>
+      <span>Conectar via Web Serial (Navegador)</span>
+    </button>
+
+    <div class="field-group" style="flex:1;display:flex;flex-direction:column">
+      <div class="field-label">
+        <span>Stream Serial Filtrado</span>
+        <span id="rawBaudInfo" class="field-val" style="font-size:0.71rem;color:var(--text-3)"></span>
+      </div>
+      <div id="serialLogBox" class="serial-log-box">
+        <div class="log-line system">Aguardando leituras...</div>
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    const TOTAL_SEGMENTS = 16;
+    const meterContainer = document.getElementById('meterSegments');
+    const segEls = [];
+    for (let i = 0; i < TOTAL_SEGMENTS; i++) {
+      const d = document.createElement('div');
+      d.className = 'seg';
+      meterContainer.appendChild(d);
+      segEls.push(d);
+    }
+
+    let soundEnabled = false;
+    let audioCtx = null;
+    let lastVisualMode = '';
+    let lastSeq = -1;
+    let drawerOpen = false;
+    let cachedSnapshotLogs = [];
+    let historyPoints = [];
+
+    const body = document.body;
+    const connPill = document.getElementById('connPill');
+    const rxLed = document.getElementById('rxLed');
+    const connText = document.getElementById('connText');
+    const simBadge = document.getElementById('simBadge');
+    const modeBadge = document.getElementById('modeBadge');
+    const modeBadgeText = document.getElementById('modeBadgeText');
+    const eyebrow = document.getElementById('eyebrow');
+    const sampleCounter = document.getElementById('sampleCounter');
+    const headline = document.getElementById('headline');
+    const subtitle = document.getElementById('subtitle');
+    const meterPctLabel = document.getElementById('meterPctLabel');
+
+    const waveLine = document.getElementById('waveLine');
+    const waveArea = document.getElementById('waveArea');
+    const waveformRange = document.getElementById('waveformRange');
+
+    const tempValue = document.getElementById('tempValue');
+    const deltaHeaderLabel = document.getElementById('deltaHeaderLabel');
+    const deltaValue = document.getElementById('deltaValue');
+    const stepValue = document.getElementById('stepValue');
+    const refHeaderLabel = document.getElementById('refHeaderLabel');
+    const refValue = document.getElementById('refValue');
+    const inlineRecalBtn = document.getElementById('inlineRecalBtn');
+
+    const driverBanner = document.getElementById('driverBanner');
+    const driverTitleText = document.getElementById('driverTitleText');
+    const lastUpdateText = document.getElementById('lastUpdateText');
+
+    const iconWaiting = document.getElementById('iconWaiting');
+    const iconCool = document.getElementById('iconCool');
+    const iconPreheat = document.getElementById('iconPreheat');
+    const iconHot = document.getElementById('iconHot');
+
+    const simCoolBtn = document.getElementById('simCoolBtn');
+    const simHotBtn = document.getElementById('simHotBtn');
+    const simOffBtn = document.getElementById('simOffBtn');
+
+    const modeSelect = document.getElementById('modeSelect');
+    const fastConfigGroup = document.getElementById('fastConfigGroup');
+    const thresholdConfigGroup = document.getElementById('thresholdConfigGroup');
+    const deltaRange = document.getElementById('deltaRange');
+    const deltaLabel = document.getElementById('deltaLabel');
+    const thresholdRange = document.getElementById('thresholdRange');
+    const thresholdLabel = document.getElementById('thresholdLabel');
+    const portSelect = document.getElementById('portSelect');
+    const baudSelect = document.getElementById('baudSelect');
+    const serialLogBox = document.getElementById('serialLogBox');
+    const rawBaudInfo = document.getElementById('rawBaudInfo');
+
+    function playHeatAlertBeep() {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const now = audioCtx.currentTime;
+        [660, 990].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.10);
+          gain.gain.setValueAtTime(0.12, now + idx * 0.10);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.10 + 0.16);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.10);
+          osc.stop(now + idx * 0.10 + 0.18);
+        });
+      } catch (e) {}
+    }
+
+    function flashRxPulse() {
+      rxLed.classList.add('pulse');
+      setTimeout(() => rxLed.classList.remove('pulse'), 140);
+    }
+
+    function renderMeter(progress, isHot) {
+      const clamped = Math.max(0, Math.min(1, Number(progress) || 0));
+      const litCount = isHot ? TOTAL_SEGMENTS : Math.round(clamped * TOTAL_SEGMENTS);
+      meterPctLabel.textContent = `${Math.round((isHot ? 1 : clamped) * 100)}%`;
+
+      for (let i = 0; i < TOTAL_SEGMENTS; i++) {
+        if (i < litCount) {
+          if (isHot) {
+            segEls[i].className = 'seg lit-hot';
+          } else if (clamped >= 0.4) {
+            segEls[i].className = 'seg lit-warm';
+          } else {
+            segEls[i].className = 'seg lit-cool';
+          }
+        } else {
+          segEls[i].className = 'seg';
+        }
+      }
+    }
+
+    function renderWaveform(points, isHot) {
+      if (!points || points.length === 0) return;
+      const arr = points.length === 1 ? [points[0], points[0]] : points;
+      let minV = Math.min(...arr);
+      let maxV = Math.max(...arr);
+      waveformRange.textContent = `${minV.toFixed(1)} – ${maxV.toFixed(1)} °C`;
+
+      // Keep at least 0.5 °C span so tiny 0.1°C noise doesn't look wild, while +0.2°C climb is super clear
+      if (maxV - minV < 0.5) {
+        const mid = (maxV + minV) / 2;
+        minV = mid - 0.25;
+        maxV = mid + 0.25;
+      } else {
+        minV -= 0.1;
+        maxV += 0.1;
+      }
+
+      const w = 700;
+      const h = 68;
+      const padTop = 22;
+      const padBot = 6;
+      const usableH = h - padTop - padBot;
+
+      const coords = arr.map((v, idx) => {
+        const x = (idx / (arr.length - 1)) * w;
+        const norm = (v - minV) / (maxV - minV);
+        const y = padTop + (1 - norm) * usableH;
+        return [x, y];
+      });
+
+      const linePath = coords.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0].toFixed(1)},${pt[1].toFixed(1)}`).join(' ');
+      const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
+
+      waveLine.setAttribute('d', linePath);
+      waveArea.setAttribute('d', areaPath);
+      waveLine.setAttribute('stroke', isHot ? '#ef4444' : '#10b981');
+      waveArea.setAttribute('fill', isHot ? 'url(#waveGradHot)' : 'url(#waveGradCool)');
+    }
+
+    document.getElementById('soundBtn').addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled && !audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      document.getElementById('soundBtn').classList.toggle('active', soundEnabled);
+      document.getElementById('soundIconOff').style.display = soundEnabled ? 'none' : 'block';
+      document.getElementById('soundIconOn').style.display = soundEnabled ? 'block' : 'none';
+    });
+
+    const drawer = document.getElementById('drawer');
+    const backdrop = document.getElementById('drawerBackdrop');
+    const openDrawer = () => {
+      drawerOpen = true;
+      drawer.classList.add('open');
+      backdrop.classList.add('open');
+      renderLogList(cachedSnapshotLogs);
+    };
+    const closeDrawer = () => {
+      drawerOpen = false;
+      drawer.classList.remove('open');
+      backdrop.classList.remove('open');
+    };
+    document.getElementById('settingsBtn').addEventListener('click', openDrawer);
+    modeBadge.addEventListener('click', openDrawer);
+    document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', closeDrawer);
+
+    modeSelect.addEventListener('change', () => {
+      const m = modeSelect.value;
+      fastConfigGroup.style.display = m === 'fast' ? 'flex' : 'none';
+      thresholdConfigGroup.style.display = m === 'threshold' ? 'flex' : 'none';
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ detection_mode: m })
+      });
+    });
+
+    deltaRange.addEventListener('input', () => {
+      deltaLabel.textContent = `+${parseFloat(deltaRange.value).toFixed(1)} °C`;
+    });
+    deltaRange.addEventListener('change', () => {
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delta_sensitivity: parseFloat(deltaRange.value) })
+      });
+    });
+
+    const recalibrateBase = () => {
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recalibrate_base: true })
+      });
+    };
+    document.getElementById('recalBtn').addEventListener('click', recalibrateBase);
+    inlineRecalBtn.addEventListener('click', recalibrateBase);
+
+    thresholdRange.addEventListener('input', () => {
+      thresholdLabel.textContent = `${parseFloat(thresholdRange.value).toFixed(1)} °C`;
+    });
+    thresholdRange.addEventListener('change', () => {
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ threshold_c: parseFloat(thresholdRange.value) })
+      });
+    });
+
+    portSelect.addEventListener('change', () => {
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferred_port: portSelect.value })
+      });
+    });
+
+    baudSelect.addEventListener('change', () => {
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferred_baud: baudSelect.value })
+      });
+    });
+
+    simCoolBtn.addEventListener('click', () => {
+      fetch('/api/simulate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'cool' }) });
+    });
+    simHotBtn.addEventListener('click', () => {
+      fetch('/api/simulate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'hot' }) });
+    });
+    simOffBtn.addEventListener('click', () => {
+      fetch('/api/simulate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'off' }) });
+    });
+
+    document.getElementById('copyCmdBtn').addEventListener('click', async () => {
+      const input = document.getElementById('driverCmdInput');
+      const btn = document.getElementById('copyCmdBtn');
+      const btnTxt = document.getElementById('copyBtnText');
+      const fb = document.getElementById('driverFeedback');
+      input.focus();
+      input.select();
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(input.value);
+          ok = true;
+        }
+      } catch (e) {}
+      if (!ok) {
+        try { document.execCommand('copy'); } catch (e) {}
+      }
+      btn.classList.add('copied');
+      btnTxt.textContent = 'Copiado';
+      fb.style.display = 'block';
+      fb.style.color = '#34d399';
+      fb.textContent = 'Comando copiado. Abra o Terminal como Administrador (Win + X), cole e pressione Enter.';
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        btnTxt.textContent = 'Copiar';
+      }, 3000);
+    });
+
+    document.getElementById('checkNowBtn').addEventListener('click', async () => {
+      const btnTxt = document.getElementById('checkBtnText');
+      const fb = document.getElementById('driverFeedback');
+      btnTxt.textContent = 'Verificando...';
+      fb.style.display = 'block';
+      try {
+        const res = await fetch('/api/check-now', { method: 'POST' });
+        const s = await res.json();
+        handlePacket(s);
+        fb.style.color = s.connected ? '#34d399' : '#fbbf24';
+        fb.textContent = s.connected
+          ? `Conectado em ${s.port}.`
+          : 'Porta COM ainda não detectada. Execute o comando acima como Administrador.';
+      } catch (e) {}
+      setTimeout(() => { btnTxt.textContent = 'Verificar conexão'; }, 1000);
+    });
+
+    document.getElementById('webSerialBtn').addEventListener('click', async () => {
+      if (!('serial' in navigator)) {
+        alert('Utilize um navegador baseado em Chromium (Chrome, Brave ou Edge) para Web Serial.');
+        return;
+      }
+      try {
+        const port = await navigator.serial.requestPort();
+        const chosenBaud = baudSelect.value === 'auto' ? 115200 : parseInt(baudSelect.value, 10);
+        await port.open({ baudRate: chosenBaud });
+        const decoder = new TextDecoderStream();
+        port.readable.pipeTo(decoder.writable);
+        const reader = decoder.readable.getReader();
+        let buffer = '';
+        closeDrawer();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop();
+          for (const line of lines) {
+            if (line.trim()) {
+              fetch('/api/webserial-line', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ line })
+              });
+            }
+          }
+        }
+      } catch (err) {}
+    });
+
+    function appendLogNode(entry) {
+      cachedSnapshotLogs.push(entry);
+      if (cachedSnapshotLogs.length > 25) cachedSnapshotLogs.shift();
+      if (!drawerOpen) return;
+      const div = document.createElement('div');
+      div.className = `log-line ${entry.kind || ''}`;
+      div.innerHTML = `<span class="t">${entry.time}</span>${escapeHtml(entry.text)}`;
+      serialLogBox.appendChild(div);
+      while (serialLogBox.children.length > 25) {
+        serialLogBox.removeChild(serialLogBox.firstChild);
+      }
+      serialLogBox.scrollTop = serialLogBox.scrollHeight;
+    }
+
+    function renderLogList(logs) {
+      cachedSnapshotLogs = (logs || []).slice(-25);
+      if (!drawerOpen) return;
+      serialLogBox.innerHTML = cachedSnapshotLogs.map(item =>
+        `<div class="log-line ${item.kind || ''}"><span class="t">${item.time}</span>${escapeHtml(item.text)}</div>`
+      ).join('');
+      serialLogBox.scrollTop = serialLogBox.scrollHeight;
+    }
+
+    function updateCoreVisuals(s) {
+      if (s.seq !== undefined && s.seq !== lastSeq) {
+        if (lastSeq !== -1) flashRxPulse();
+        lastSeq = s.seq;
+        sampleCounter.textContent = `RX #${s.seq}`;
+      }
+
+      if (s.connected) {
+        if (!connPill.classList.contains('online')) connPill.className = 'module-pill online';
+        const txt = `${s.port} · ${s.baud}`;
+        if (connText.textContent !== txt) connText.textContent = txt;
+        driverBanner.classList.remove('visible');
+      } else if (s.usb_info && s.usb_info.usb_detected && s.usb_info.needs_driver) {
+        connPill.className = 'module-pill warn';
+        connText.textContent = 'Driver Pendente';
+        driverBanner.classList.add('visible');
+        if (s.usb_info.device_name) {
+          driverTitleText.textContent = `${s.usb_info.device_name} — Driver pendente no Windows`;
+        }
+      } else if (!s.connected && s.type === 'full') {
+        connPill.className = 'module-pill';
+        connText.textContent = 'Sem conexão';
+        driverBanner.classList.remove('visible');
+      }
+
+      const isFast = s.detection_mode !== 'threshold';
+      const badgeTxt = isFast
+        ? `ΔT +${Number(s.delta_sensitivity || 0.2).toFixed(1)}°C`
+        : `Limite ${Number(s.threshold_c).toFixed(1)}°C`;
+      if (modeBadgeText.textContent !== badgeTxt) modeBadgeText.textContent = badgeTxt;
+
+      simBadge.classList.toggle('visible', Boolean(s.simulation_mode));
+      simOffBtn.style.display = s.simulation_mode ? 'inline-flex' : 'none';
+      simCoolBtn.classList.toggle('active-cool', Boolean(s.simulation_mode && s.heated === false));
+      simHotBtn.classList.toggle('active-hot', Boolean(s.simulation_mode && s.heated === true));
+
+      const prog = Number(s.heat_progress || 0);
+      const visualMode = s.heated === true ? 'hot' : (s.heated === false ? 'cool' : 'idle');
+
+      if (visualMode !== lastVisualMode) {
+        body.classList.remove('state-cool', 'state-preheat', 'state-hot');
+        iconWaiting.style.display = 'none';
+        iconCool.style.display = 'none';
+        iconPreheat.style.display = 'none';
+        iconHot.style.display = 'none';
+
+        if (visualMode === 'hot') {
+          body.classList.add('state-hot');
+          iconHot.style.display = 'block';
+          headline.textContent = 'ESQUENTOU';
+          subtitle.textContent = 'Elevação térmica confirmada no sensor.';
+          if (lastVisualMode !== '') playHeatAlertBeep();
+        } else if (visualMode === 'cool') {
+          body.classList.add('state-cool');
+          iconCool.style.display = 'block';
+          headline.textContent = 'NÃO ESQUENTOU';
+          subtitle.textContent = 'Temperatura estável na referência de repouso.';
+        } else {
+          iconWaiting.style.display = 'block';
+          headline.textContent = s.connected ? 'SINCRONIZANDO' : 'AGUARDANDO LEITURA';
+          subtitle.textContent = s.connected
+            ? 'Capturando amostra inicial da sonda.'
+            : 'Conecte o controlador via USB para iniciar.';
+        }
+        lastVisualMode = visualMode;
+      }
+
+      if (s.heated === true) {
+        eyebrow.textContent = s.heated_since ? `Aquecimento Ativo · ${s.heated_since}` : 'Aquecimento Ativo';
+      } else if (s.heated === false) {
+        eyebrow.textContent = 'Monitoramento Ativo';
+      } else {
+        eyebrow.textContent = s.connected ? 'Conectado' : 'Aguardando Sinal';
+      }
+
+      renderMeter(prog, s.heated === true);
+
+      if (s.temperature !== null && s.temperature !== undefined) {
+        const tNum = Number(s.temperature);
+        tempValue.textContent = `${tNum.toFixed(1)} °C`;
+
+        const stepNum = Number(s.step_c || 0);
+        const stepSign = stepNum > 0 ? '+' : '';
+        stepValue.textContent = `${stepSign}${stepNum.toFixed(1)} °C/s`;
+        stepValue.className = stepNum >= 0.2 ? 'm-val hot' : (stepNum > 0 ? 'm-val rising' : 'm-val muted');
+
+        if (isFast) {
+          deltaHeaderLabel.textContent = 'Variação (ΔT)';
+          refHeaderLabel.textContent = 'Base Atual';
+          inlineRecalBtn.style.display = 'inline-flex';
+          const dVal = Number(s.delta_c || 0);
+          const sign = dVal > 0 ? '+' : '';
+          deltaValue.textContent = `${sign}${dVal.toFixed(1)} °C`;
+          deltaValue.className = s.heated ? 'm-val hot' : (dVal > 0 ? 'm-val rising' : 'm-val muted');
+          refValue.textContent = s.baseline_c !== null && s.baseline_c !== undefined
+            ? `${Number(s.baseline_c).toFixed(1)} °C`
+            : '--.- °C';
+        } else {
+          deltaHeaderLabel.textContent = 'Dif. Limite';
+          refHeaderLabel.textContent = 'Limite Fixo';
+          inlineRecalBtn.style.display = 'none';
+          const diff = tNum - Number(s.threshold_c);
+          const sign = diff > 0 ? '+' : '';
+          deltaValue.textContent = `${sign}${diff.toFixed(1)} °C`;
+          deltaValue.className = s.heated ? 'm-val hot' : 'm-val muted';
+          refValue.textContent = `${Number(s.threshold_c).toFixed(1)} °C`;
+        }
+      }
+
+      if (s.last_update) {
+        lastUpdateText.textContent = s.last_update;
+      }
+    }
+
+    function handlePacket(s) {
+      if (s.type === 'full' && Array.isArray(s.temp_history)) {
+        historyPoints = s.temp_history.slice(-48);
+      } else if (s.type === 'reading' && s.temperature !== null && s.temperature !== undefined) {
+        historyPoints.push(Number(s.temperature));
+        if (historyPoints.length > 48) historyPoints.shift();
+      }
+
+      updateCoreVisuals(s);
+      renderWaveform(historyPoints, s.heated === true);
+
+      if (s.type === 'reading') {
+        if (s.log_entry) appendLogNode(s.log_entry);
+        return;
+      }
+
+      if (s.driver_inf_path) {
+        document.getElementById('driverCmdInput').value = `pnputil /add-driver "${s.driver_inf_path}" /install`;
+      }
+      rawBaudInfo.textContent = s.connected ? `${s.port} @ ${s.baud}` : 'Offline';
+      if (document.activeElement !== modeSelect && s.detection_mode) {
+        modeSelect.value = s.detection_mode;
+        fastConfigGroup.style.display = s.detection_mode === 'fast' ? 'flex' : 'none';
+        thresholdConfigGroup.style.display = s.detection_mode === 'threshold' ? 'flex' : 'none';
+      }
+      if (document.activeElement !== deltaRange && s.delta_sensitivity !== undefined) {
+        deltaRange.value = s.delta_sensitivity;
+        deltaLabel.textContent = `+${Number(s.delta_sensitivity).toFixed(1)} °C`;
+      }
+      if (document.activeElement !== thresholdRange && s.threshold_c !== undefined) {
+        thresholdRange.value = s.threshold_c;
+        thresholdLabel.textContent = `${Number(s.threshold_c).toFixed(1)} °C`;
+      }
+      if (document.activeElement !== baudSelect && s.preferred_baud) {
+        baudSelect.value = s.preferred_baud;
+      }
+      if (document.activeElement !== portSelect && s.available_ports) {
+        const currentVal = s.preferred_port || 'auto';
+        const opts = ['<option value="auto">Detecção Automática</option>'];
+        for (const p of s.available_ports) {
+          const tag = p.is_bluetooth ? ' (Bluetooth)' : '';
+          opts.push(`<option value="${p.device}">${p.device} — ${p.description}${tag}</option>`);
+        }
+        portSelect.innerHTML = opts.join('');
+        if ([...portSelect.options].some(o => o.value === currentVal)) portSelect.value = currentVal;
+      }
+      if (s.recent_logs) renderLogList(s.recent_logs);
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function connectWebSocket() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onmessage = (ev) => {
+        try { handlePacket(JSON.parse(ev.data)); } catch (e) {}
+      };
+      ws.onclose = () => setTimeout(connectWebSocket, 600);
+    }
+
+    connectWebSocket();
+  </script>
+</body>
+</html>
